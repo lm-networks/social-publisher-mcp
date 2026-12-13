@@ -73,6 +73,15 @@ async function withLock<T>(fn: () => Promise<T> | T): Promise<T> {
   }
 }
 
+/** Instagram needs a photo or a video; a post carries either photos or one video. */
+function checkMedia(post: CrossPost, what: string) {
+  const images = post.instagramImages ?? post.images ?? [];
+  if (post.video && post.images?.length) throw new Error(`Podaj zdjęcia albo jedno wideo, nie oba naraz (wpis: ${what}).`);
+  if (post.platforms.includes("instagram") && !images.length && !post.video)
+    throw new Error(`Instagram wymaga zdjęcia albo wideo (wpis: ${what}).`);
+  if (post.platforms.includes("linkedin") && post.video) throw new Error(`LinkedIn: wideo nieobsługiwane (wpis: ${what}).`);
+}
+
 export interface NewEntry {
   publishAt: string;
   post: CrossPost;
@@ -85,8 +94,7 @@ export function addEntries(items: NewEntry[]): Promise<QueueEntry[]> {
     const ts = Date.parse(item.publishAt);
     if (Number.isNaN(ts)) throw new Error(`Niepoprawna data publish_at: ${item.publishAt} (użyj ISO 8601).`);
     if (!item.post.platforms.length) throw new Error("Podaj co najmniej jedną platformę.");
-    if (item.post.platforms.includes("instagram") && !(item.post.instagramImages ?? item.post.images)?.length)
-      throw new Error(`Instagram wymaga zdjęcia (wpis: ${item.label ?? item.post.text.slice(0, 40)}).`);
+    checkMedia(item.post, item.label ?? String(item.post.text ?? "").slice(0, 40));
     return {
       id: randomUUID().slice(0, 8),
       label: item.label,
@@ -148,8 +156,7 @@ export function updateEntry(id: string, patch: EntryPatch): Promise<QueueEntry> 
     if (patch.post) {
       const post = { ...e.post, ...patch.post };
       if (!post.platforms?.length) throw new Error("Podaj co najmniej jedną platformę.");
-      if (post.platforms.includes("instagram") && !(post.instagramImages ?? post.images)?.length)
-        throw new Error("Instagram wymaga zdjęcia.");
+      checkMedia(post, e.label ?? e.id);
       e.post = post;
     }
     e.lastError = undefined;

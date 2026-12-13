@@ -6,11 +6,13 @@
  */
 
 import { config, type FacebookConfig } from "../config.js";
+import { requestJson, sleep } from "../http.js";
 import { isUrl, loadMedia } from "../media.js";
 import type { PublishResult } from "../types.js";
 import { GraphClient } from "./graph.js";
 
 const VIDEO_HOST = "graph-video.facebook.com";
+const RUPLOAD_HOST = "rupload.facebook.com";
 
 const client = (cfg: FacebookConfig) => new GraphClient("facebook", "graph.facebook.com", config.graphVersion, cfg.pageAccessToken);
 
@@ -24,6 +26,8 @@ export interface FacebookPostInput {
   images?: string[];
   video?: string;
   videoTitle?: string;
+  /** "reel" (default for vertical clips from the queue) uses /video_reels; "video" = regular page video. */
+  videoAs?: "reel" | "video";
   scheduledAt?: string;
   dryRun: boolean;
 }
@@ -72,6 +76,18 @@ export async function createPost(cfg: FacebookConfig, input: FacebookPostInput):
   const permalink = async (id: string) =>
     (await fb.get(id, { fields: "permalink_url" }).catch(() => undefined))?.permalink_url ?? `https://www.facebook.com/${id}`;
 
+  // --- reel (3 steps: start, upload by URL or bytes, finish with PUBLISHED) ---
+  if (input.video && input.videoAs === "reel") {
+    if (input.scheduledAt) throw new Error("[facebook] Rolki nie obsługują scheduled_at - użyj kolejki (schedule_post).");
+    if (input.dryRun)
+      return {
+        platform: "facebook",
+        dryRun: true,
+        plan: { reel: [`POST ${fb.url(`${page}/video_reels`)} start`, `POST ${RUPLOAD_HOST} file_url=${input.video}`, "finish PUBLISHED"], description: message },
+      };
+    return publishReel(cfg, fb, input.video, message);
+  }
+
   // --- video ---
   if (input.video) {
     const fields = { description: message, title: input.videoTitle, ...schedule };
@@ -118,4 +134,51 @@ export async function createPost(cfg: FacebookConfig, input: FacebookPostInput):
   }
   const res = await fb.post(`${page}/feed`, feed);
   return result(res.id, await permalink(res.id));
+}
+
+/**
+ * Facebook Reels API: https://developers.facebook.com/docs/video-api/guides/reels-publishing
+ * Requirements (checked by Meta): MP4 H.264 + AAC, 9:16, 3-90 s, min. 540x960, recommended 1080x1920.
+ */
+async function publishReel(cfg: FacebookConfig, fb: GraphClient, video: string, description?: string): Promise<PublishResult> {
+  const page = cfg.pageId;
+  const start = await fb.post<{ video_id: string; upload_url?: string }>(`${page}/video_reels`, { upload_phase: "start" });
+  const videoId = start.video_id;
+  if (!videoId) throw new Error("[facebook] Rolka: brak video_id po upload_phase=start.");
+  const uploadUrl = start.upload_url ?? `https://${RUPLOAD_HOST}/video-upload/${config.graphVersion}/${videoId}`;
+  const auth = { Authorization: `OAuth ${cfg.pageAccessToken}` };
+  if (isUrl(video)) {
+    await requestJson("facebook", uploadUrl, { method: "POST", headers: { ...auth, file_url: video }, timeoutMs: 600_000 });
+  } else {
+    const m = await loadMedia(video);
+    await requestJson("facebook", uploadUrl, {
+      method: "POST",
+      headers: { ...auth, offset: "0", file_size: String(m.data.byteLength), "Content-Type": "application/octet-stream" },
+      body: m.data,
+      timeoutMs: 600_000,
+    });
+  }
+  await fb.post(`${page}/video_reels`, {
+    upload_phase: "finish",
+    video_id: videoId,
+    video_state: "PUBLISHED",
+    description,
+  });
+  // Processing is asynchronous; wait a few minutes for a clear error instead of a silent failure.
+  const deadline = Date.now() + 5 * 60_000;
+  while (Date.now() < deadline) {
+    const st = await fb.get(videoId, { fields: "status" }).catch(() => undefined);
+    const s = st?.status;
+    if (s?.video_status === "error" || s?.processing_phase?.status === "error" || s?.publishing_phase?.status === "error") {
+      const why = s?.processing_phase?.errors?.[0]?.message ?? s?.publishing_phase?.errors?.[0]?.message ?? "brak szczegółów";
+      throw new Error(`[facebook] Rolka odrzucona przez Facebooka: ${why}`);
+    }
+    if (s?.video_status === "ready" || s?.publishing_phase?.status === "complete") break;
+    await sleep(10_000);
+  }
+  const link = await fb.get(videoId, { fields: "permalink_url" }).catch(() => undefined);
+  const url = link?.permalink_url
+    ? new URL(link.permalink_url, "https://www.facebook.com").toString()
+    : `https://www.facebook.com/reel/${videoId}`;
+  return { platform: "facebook", dryRun: false, id: videoId, url };
 }

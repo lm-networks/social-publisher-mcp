@@ -38,6 +38,12 @@ Opcja `wait_for_link` wstrzymuje post, dopóki link nie zwraca HTTP 200. Przydaj
 Posty spóźnione o ponad 12 h (np. gdy komputer był wyłączony) nie są wysyłane, tylko oznaczane jako `expired`. Próg zmienisz w `SOCIAL_MCP_MAX_DELAY_HOURS`.
 Wyniki każdego uruchomienia trafiają do `schedule.json.log`.
 
+**Wideo w kolejce** (gałąź `balma`, obraz `social-mcp:balma`): pole `post.video` = publiczny URL pliku MP4
+(H.264 + AAC, 9:16, 3-90 s, najlepiej 1080x1920). Facebook publikuje je jako Rolkę (`/video_reels`: start, upload
+przez `file_url`, finish), a z `post.facebookVideoAs: "video"` jako zwykły film strony. Instagram publikuje Reels
+(`post.videoCover` = okładka JPEG, `post.instagramShareReelToFeed` domyślnie true). Wideo wyklucza `images`,
+LinkedIn wideo nie obsługuje. Karuzela Instagrama: `images` z 2-10 adresami JPEG.
+
 Uruchamianie co 10 minut w Harmonogramie zadań Windows:
 ```bash
 schtasks /Create /SC MINUTE /MO 10 /TN "social-publisher" /TR "node C:\sciezka\do\social-mcp\dist\scripts\publish-due.js"

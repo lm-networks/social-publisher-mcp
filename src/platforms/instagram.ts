@@ -25,6 +25,8 @@ export interface InstagramPostInput {
   images?: string[];
   video?: string;
   altText?: string;
+  /** Reels cover: public JPEG URL (otherwise Instagram picks a frame). */
+  coverUrl?: string;
   shareReelToFeed?: boolean;
   dryRun: boolean;
 }
@@ -72,7 +74,13 @@ export async function createPost(cfg: InstagramConfig, input: InstagramPostInput
   let timeout = 120_000;
 
   if (input.video) {
-    containerFields = { media_type: "REELS", video_url: input.video, caption, share_to_feed: input.shareReelToFeed ?? true };
+    containerFields = {
+      media_type: "REELS",
+      video_url: input.video,
+      caption,
+      share_to_feed: input.shareReelToFeed ?? true,
+      cover_url: input.coverUrl,
+    };
     timeout = 900_000;
   } else if (images.length === 1) {
     containerFields = { image_url: images[0], caption, alt_text: input.altText };

@@ -26,6 +26,14 @@ export interface CrossPost {
   linkedinFirstComment?: string;
   /** LinkedIn: own words of LINKEDIN_RESHARE_AS when resharing the post; empty = no reshare. */
   linkedinReshareText?: string;
+  /** Video (public https URL of an MP4 H.264/AAC). Facebook: Reel or page video, Instagram: Reels. Excludes images. */
+  video?: string;
+  /** Instagram Reels cover (public JPEG URL). */
+  videoCover?: string;
+  /** Facebook: "reel" (default) or "video" (regular page video). */
+  facebookVideoAs?: "reel" | "video";
+  /** Instagram: show the Reel also in the profile grid (default true). */
+  instagramShareReelToFeed?: boolean;
 }
 
 export type CrossPostResult =
@@ -36,8 +44,9 @@ export type CrossPostResult =
 export async function crossPost(post: CrossPost, dryRun: boolean): Promise<CrossPostResult[]> {
   const textFor = (p: Platform) => post.platformText?.[p] ?? post.text;
   const jobs: Record<Platform, () => Promise<PublishResult>> = {
-    linkedin: () =>
-      linkedin.createPost(requireConfig("linkedin"), {
+    linkedin: () => {
+      if (post.video) throw new Error("[linkedin] Wideo nie jest obsługiwane w tym serwerze.");
+      return linkedin.createPost(requireConfig("linkedin"), {
         text: textFor("linkedin"),
         images: post.images,
         linkUrl: post.linkUrl,
@@ -45,11 +54,14 @@ export async function crossPost(post: CrossPost, dryRun: boolean): Promise<Cross
         firstComment: post.linkedinFirstComment,
         reshareText: post.linkedinReshareText,
         dryRun,
-      }),
+      });
+    },
     facebook: () =>
       facebook.createPost(requireConfig("facebook"), {
         text: textFor("facebook"),
-        images: post.images,
+        images: post.video ? undefined : post.images,
+        video: post.video,
+        videoAs: post.video ? (post.facebookVideoAs ?? "reel") : undefined,
         linkUrl: post.linkUrl,
         dryRun,
       }),
@@ -58,7 +70,10 @@ export async function crossPost(post: CrossPost, dryRun: boolean): Promise<Cross
         post.includeLinkOnInstagram && post.linkUrl ? `${textFor("instagram")}\n\n${post.linkUrl}` : textFor("instagram");
       return instagram.createPost(requireConfig("instagram"), {
         caption,
-        images: post.instagramImages ?? post.images,
+        images: post.video ? undefined : (post.instagramImages ?? post.images),
+        video: post.video,
+        coverUrl: post.video ? post.videoCover : undefined,
+        shareReelToFeed: post.instagramShareReelToFeed,
         dryRun,
       });
     },

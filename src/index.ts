@@ -215,6 +215,8 @@ export function buildServer(): McpServer {
       .max(3000)
       .optional()
       .describe("LinkedIn: komentarz osoby z LINKEDIN_RESHARE_AS, która udostępnia post strony u siebie. Puste = bez udostępnienia."),
+    video: z.string().url().optional().describe("Wideo MP4 (H.264/AAC, 9:16, 3-90 s) pod publicznym URL: Facebook = Rolka, Instagram = Reels. Wyklucza images; LinkedIn bez wideo."),
+    video_cover: z.string().url().optional().describe("Okładka Reels na Instagramie (publiczny URL JPEG)."),
   };
 
   type CrossPostArgs = {
@@ -228,6 +230,8 @@ export function buildServer(): McpServer {
     linkedin_link_in_comment?: boolean;
     linkedin_first_comment?: string;
     linkedin_reshare_text?: string;
+    video?: string;
+    video_cover?: string;
   };
 
   const toCrossPost = (a: CrossPostArgs): CrossPost => ({
@@ -241,6 +245,8 @@ export function buildServer(): McpServer {
     linkedinLinkInComment: a.linkedin_link_in_comment,
     linkedinFirstComment: a.linkedin_first_comment,
     linkedinReshareText: a.linkedin_reshare_text,
+    video: a.video,
+    videoCover: a.video_cover,
   });
 
   server.registerTool(
